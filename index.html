@@ -283,6 +283,8 @@ function tick(){
   let e=0;for(let i=0;i<buf.length;i++)e+=buf[i]*buf[i];
   const rms=Math.sqrt(e/buf.length);
   $('meter').style.width=Math.min(100,rms*400)+'%';
+  if(rms>.012&&rms>(st.avg||0)*1.6)st.onset=Date.now();
+  st.avg=st.avg===undefined?rms:st.avg*.95+rms*.05;
   const f=rms>.012?pitch(buf,ctx.sampleRate):null,c=st.cand;
   if(!f){c.n=Math.max(0,c.n-1);$('big').classList.add('dim');return;}
   const m=69+12*Math.log2(f/440),n=Math.round(m),pc=((n%12)+12)%12,cents=Math.round((m-n)*100);
@@ -291,7 +293,7 @@ function tick(){
   $('cents').textContent=(cents>0?'+':'')+cents+'¢';
   if(pc===c.pc)c.n++;else{c.pc=pc;c.n=1;}
   if(!st.playing&&c.n>=6){startDrone(pc);if($('oneshot').checked)setTimeout(()=>{if(st.listening)listen();},400);}
-  else if(st.playing&&st.follow&&rms>.035&&pc!==st.root&&c.n>=24&&!chordPcs().includes(pc)&&!(pc===st.prev&&Date.now()-st.prevT<12000)){st.prev=st.root;st.prevT=Date.now();c.n=0;setRoot(pc);}
+  else if(st.playing&&st.follow&&pc!==st.root&&c.n>=6&&Date.now()-(st.onset||0)<2500&&Date.now()-(st.lastChg||0)>1000){st.lastChg=Date.now();c.n=0;setRoot(pc);}
 }
 
 async function listen(){
