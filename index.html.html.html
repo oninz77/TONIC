@@ -42,6 +42,14 @@ select{font:inherit;background:var(--panel);color:var(--fg);border:1px solid var
 @media (max-width:420px){#name{font-size:7rem}.note{min-height:7.5rem}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
+
+<meta name="theme-color" content="#0d2733">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Tonic">
+<link rel="manifest" href="./manifest.json">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+
 </head>
 <body>
 <main>
@@ -67,6 +75,7 @@ select{font:inherit;background:var(--panel);color:var(--fg);border:1px solid var
 <p class="note-s" id="hint"></p>
 
 <h2>Effects</h2>
+<div class="ctl"><label for="vol">Volume</label><input type="range" id="vol" min="0" max="1" step=".01" value=".75"></div>
 <div class="ctl"><label for="level">Drone level</label><input type="range" id="level" min="0" max="1" step=".01" value=".55"></div>
 <div class="ctl"><label for="rev">Deep reverb</label><input type="range" id="rev" min="0" max="1" step=".01" value=".8"></div>
 <div class="ctl"><label for="shim">Shimmer</label><input type="range" id="shim" min="0" max="1" step=".01" value=".6"></div>
@@ -100,8 +109,8 @@ function ensureAudio(){
   ctx.onstatechange=()=>{if(ctx.state==='suspended'||ctx.state==='interrupted')ctx.resume();};
   const g=(v=1)=>{const n=ctx.createGain();n.gain.value=v;return n};
   const lfo=(rate,depth,target)=>{const o=ctx.createOscillator(),d=g(depth);o.frequency.value=rate;o.connect(d);d.connect(target);o.start();return{o,d};};
-  const master=g(.9),comp=ctx.createDynamicsCompressor();
-  comp.threshold.value=-16;comp.ratio.value=8;master.connect(comp);comp.connect(ctx.destination);
+  const master=g(+$('vol').value*4),comp=ctx.createDynamicsCompressor();
+  comp.threshold.value=-8;comp.ratio.value=12;comp.knee.value=0;comp.attack.value=.003;master.connect(comp);comp.connect(ctx.destination);
 
   // drone voices
   const lp=ctx.createBiquadFilter();lp.type='lowpass';lp.frequency.value=900;lp.Q.value=.7;A.lfoD=lfo(.05,450,lp.frequency).d;A.lp=lp;
@@ -146,7 +155,7 @@ function ensureAudio(){
     const o=ctx.createOscillator(),sw=g(.5),lv=g(.07);o.connect(sw);sw.connect(lv);lv.connect(shGate);
     lfo(.06+i*.037,.4,sw.gain);o.start();return{o,m};
   });
-  Object.assign(A,{fade,level,revSend,shOut,dlyOut,shaper,trem,swell,tl:tl.o,tlD:tl.d,nf,ng,shGate});
+  Object.assign(A,{fade,level,revSend,shOut,dlyOut,shaper,trem,swell,tl:tl.o,tlD:tl.d,nf,ng,shGate,master});
   applyStyle(st.style);
 }
 
@@ -298,6 +307,14 @@ async function listen(){
     return;
   }
   ctx.resume();
+  try{
+    const devs=await navigator.mediaDevices.enumerateDevices();
+    const b=devs.find(d=>d.kind==='audioinput'&&/iphone|built-in|internal/i.test(d.label));
+    if(b){
+      const s2=await navigator.mediaDevices.getUserMedia({audio:{deviceId:{exact:b.deviceId},echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+      stream.getTracks().forEach(t=>t.stop());stream=s2;
+    }
+  }catch(e){}
   const src=ctx.createMediaStreamSource(stream),an=ctx.createAnalyser();
   an.fftSize=4096;src.connect(an);A.an=an;buf=new Float32Array(an.fftSize);
   st.listening=true;st.cand={pc:-1,n:0};timer=setInterval(tick,50);render();
@@ -317,6 +334,7 @@ document.addEventListener('pointerup',e=>{
 });
 document.addEventListener('visibilitychange',()=>{if(ctx&&!document.hidden)ctx.resume();});
 
+$('vol').addEventListener('input',()=>{if(ctx)A.master.gain.setTargetAtTime(+$('vol').value*4,ctx.currentTime,.05);});
 $('test').addEventListener('click',()=>{
   ensureAudio();ctx.resume();
   const t=ctx.currentTime,o=ctx.createOscillator(),e=ctx.createGain();
@@ -344,5 +362,15 @@ STYLES.forEach((s,i)=>{const o=document.createElement('option');o.value=i;o.text
 applyStyle(0);
 render();
 </script>
+
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./service-worker.js')
+      .catch(err => console.warn('Tonic offline setup:', err));
+  });
+}
+</script>
+
 </body>
 </html>
