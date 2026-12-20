@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Tonic</title>
-<meta name="claude:search" content="A listening drone instrument. It hears a note from the microphone, finds its pitch, and fades in a sustained drone in the same key. It has fifteen drone styles (ambient, dark, space, industrial, noise, bass, harmonic, distorted, synth, cinematic, ethereal, feedback, rhythmic, reverse, granular), major or minor mode, shimmer reverb, deep reverb and a dual delay. Similar to an ambient drone pedal or a pitch-following pad.">
+<meta name="claude:search" content="A listening drone instrument. It hears a note from the microphone, finds its pitch, and fades in a sustained drone in the same key. It has fifteen drone styles (ambient, dark, space, industrial, noise, bass, harmonic, distorted, synth, cinematic, ethereal, feedback, rhythmic, reverse, granular), major or minor mode, shimmer reverb, deep reverb and a dual delay, plus an effects chain with auto-swell, low-pass tone, tape saturation, octaves, chorus, tremolo and auto-pan, reverse-swell delay, pitch-shifted shimmer halo and reverb freeze. Similar to an ambient drone pedal or a pitch-following pad.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
 :root{--bg:#eef4f1;--panel:#dbe8e4;--fg:#0d2733;--mute:#4a6a75;--amber:#a85410;--line:#b3cbc9;--btn:#0d2733;--btnfg:#eef4f1}
@@ -43,6 +43,12 @@ select{font:inherit;background:var(--panel);color:var(--fg);border:1px solid var
 .note-s{color:var(--mute);font-size:.9rem;margin:0}
 #style{width:100%;padding:11px 10px;font-size:1rem;margin-bottom:8px}
 #hint{margin:0 0 30px}
+.fxc{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:12px}
+.fxc.on{border-color:var(--amber)}
+.fxh{display:flex;justify-content:space-between;align-items:center;font-weight:600;margin-bottom:8px}
+.t{padding:6px 14px;font-size:.9rem}
+.t[aria-pressed=true]{background:var(--amber);color:var(--bg);border-color:var(--amber)}
+.tgs{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 @media (max-width:420px){#name{font-size:7rem}.note{min-height:7.5rem}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -81,6 +87,9 @@ select{font:inherit;background:var(--panel);color:var(--fg);border:1px solid var
 <div class="ctl"><label for="dly">Dual delay mix</label><input type="range" id="dly" min="0" max="1" step=".01" value=".5"></div>
 <div class="ctl"><label for="fb">Delay feedback</label><input type="range" id="fb" min="0" max=".85" step=".01" value=".5"></div>
 
+<h2>Effects chain</h2>
+<div id="fx"></div>
+
 <div class="opts">
 <select id="colour" hidden><option value="major">Major</option><option value="minor">Minor</option><option value="open">Open fifth</option></select>
 <label><input type="checkbox" id="follow" checked> Follow key changes</label>
@@ -103,6 +112,87 @@ function makeIR(sec,decay,a0,a1){
   return b;
 }
 
+const G=(v=1)=>{const n=ctx.createGain();n.gain.value=v;return n};
+const FLT=(t,f,q=.7)=>{const b=ctx.createBiquadFilter();b.type=t;b.frequency.value=f;b.Q.value=q;return b};
+const DLY=(t,m=1)=>{const d=ctx.createDelay(m);d.delayTime.value=t;return d};
+const PAN=p=>{const n=ctx.createStereoPanner();n.pan.value=p;return n};
+const OSC=f=>{const o=ctx.createOscillator();o.frequency.value=f;o.start();return o};
+const T=(p,v,tc=.06)=>p.setTargetAtTime(v,ctx.currentTime,tc);
+function shiftN(r){
+  const sr=ctx.sampleRate,P=.09,n=Math.round(P*sr),pp=n/sr,rb=ctx.createBuffer(1,n,sr),wb=ctx.createBuffer(1,n,sr),a=rb.getChannelData(0),w=wb.getChannelData(0);
+  for(let i=0;i<n;i++){a[i]=i/n;w[i]=Math.pow(Math.sin(Math.PI*i/n),2);}
+  const inp=G(),out=G();
+  [0,pp/2].forEach(o=>{const d=DLY(.12),R=ctx.createBufferSource(),W=ctx.createBufferSource(),k=G((1-r)*pp),wg=G(0);
+    R.buffer=rb;W.buffer=wb;R.loop=W.loop=true;R.connect(k);k.connect(d.delayTime);W.connect(wg.gain);
+    inp.connect(d);d.connect(wg);wg.connect(out);R.start(0,o);W.start(0,o);});
+  return{inp,out};
+}
+function buildFx(){
+  const F={in:G()};
+  F.lpf=FLT('lowpass',20000,.0001);F.lfoO=OSC(.12);F.lfoG=G(0);F.lfoO.connect(F.lfoG);F.lfoG.connect(F.lpf.frequency);
+  F.sat=ctx.createWaveShaper();F.sat.oversample='2x';
+  F.in.connect(F.lpf);F.lpf.connect(F.sat);
+  const oo=G(),sub=shiftN(.5),up=shiftN(2);F.subG=G(0);F.upG=G(0);
+  F.sat.connect(oo);F.sat.connect(sub.inp);sub.out.connect(F.subG);F.subG.connect(oo);F.sat.connect(up.inp);up.out.connect(F.upG);F.upG.connect(oo);
+  const co=G();F.chD=G(1);F.chW=G(0);oo.connect(F.chD);F.chD.connect(co);
+  F.ch=[0,1].map(i=>{const d=DLY(.02+i*.007),l=OSC(.4*(1+i*.31)),lg=G(.003),p=PAN(i?1:-1);l.connect(lg);lg.connect(d.delayTime);oo.connect(d);d.connect(p);p.connect(F.chW);return{l,lg}});
+  F.chW.connect(co);
+  F.trm=G(1);F.pn=PAN(0);F.trL=OSC(.8);F.trG=G(0);F.pnG=G(0);
+  F.trL.connect(F.trG);F.trG.connect(F.trm.gain);F.trL.connect(F.pnG);F.pnG.connect(F.pn.pan);co.connect(F.trm);F.trm.connect(F.pn);
+  F.out=F.pn;return F;
+}
+function halo(rev,revIn,master){
+  const s2=shiftN(2),s7=shiftN(Math.pow(2,7/12)),hp=FLT('highpass',250),lp=FLT('lowpass',7000);
+  A.h12=G(0);A.h7=G(0);A.curD=8;
+  rev.connect(hp);hp.connect(lp);lp.connect(s2.inp);lp.connect(s7.inp);s2.out.connect(A.h12);s7.out.connect(A.h7);A.h12.connect(revIn);A.h7.connect(revIn);
+  A.fzI=G();A.fzD=DLY(2.5,3);A.fzL=FLT('lowpass',7000,.3);A.fzF=G(0);A.fzO=G(0);
+  rev.connect(A.fzI);A.fzI.connect(A.fzD);A.fzD.connect(A.fzL);A.fzL.connect(A.fzF);A.fzF.connect(A.fzD);A.fzL.connect(A.fzO);A.fzO.connect(master);
+}
+const X={};
+const FXD=[
+['swell','Auto-swell',1,[['atk','Attack',.1,6,2.5]]],
+['tone','Low-pass tone',0,[['cut','Cutoff',200,12000,3000,1],['res','Resonance',.1,15,1.5],['swr','Sweep rate',.02,1,.12],['swd','Sweep depth',0,1,.2]]],
+['sat','Tape saturation',0,[['drv','Drive',0,1,.3]]],
+['oct','Pitch & octave',0,[['sub','Sub −12',0,1,.3],['up','Upper +12',0,1,.2]]],
+['cho','Stereo chorus',0,[['chr','Rate',.05,3,.4],['chd','Depth',0,1,.5],['chm','Mix',0,1,.5]]],
+['trm','Tremolo / auto-pan',0,[['trr','Rate',.1,8,.8],['trd','Tremolo',0,1,.2],['pnd','Auto-pan',0,1,.4]]],
+['dlx','Delay options',null,[['dhc','High-cut',500,12000,2400,1]],[['drv_','Reverse swell']]],
+['rvx','Reverb options',null,[['rdc','Decay',1,14,8],['hal','Halo +12',0,.7,.3]],[['h5','Halo +5th'],['frz','Freeze']]]
+];
+const FA={
+  swell(){},
+  tone(){const o=X.on_tone,F=A.fx;T(F.lpf.frequency,o?X.cut:20000);T(F.lpf.Q,o?X.res:.0001);T(F.lfoO.frequency,X.swr);T(F.lfoG.gain,o?X.cut*X.swd*.8:0)},
+  sat(){const k=X.on_sat?X.drv:0;A.fx.sat.curve=k>0?makeCurve(1+k*10):null},
+  oct(){const o=X.on_oct;T(A.fx.subG.gain,o?X.sub:0);T(A.fx.upG.gain,o?X.up:0)},
+  cho(){const o=X.on_cho,F=A.fx;F.ch.forEach((c,i)=>{T(c.l.frequency,X.chr*(1+i*.31));T(c.lg.gain,o?.001+X.chd*.006:0)});T(F.chW.gain,o?X.chm:0);T(F.chD.gain,o?1-X.chm*.7:1)},
+  trm(){const o=X.on_trm,d=o?X.trd:0,F=A.fx;T(F.trL.frequency,X.trr);T(F.trG.gain,d*.5);T(F.trm.gain,1-d*.5);T(F.pnG.gain,o?X.pnd:0)},
+  dlx(){A.dF.forEach(f=>T(f.frequency,X.dhc));T(A.rvG.gain,X.drv_?0:1);T(A.rAmt.gain,X.drv_?1:0);A.rs.playbackRate.value=2},
+  rvx(){T(A.h12.gain,X.hal*.8);T(A.h7.gain,X.h5?X.hal*.6:0);const f=X.frz;T(A.fzI.gain,f?0:1,.2);T(A.fzF.gain,f?1:0,.2);T(A.fzO.gain,f?.9:0,.4);
+    clearTimeout(A.irT);if(A.curD!==X.rdc)A.irT=setTimeout(()=>{A.curD=X.rdc;A.rev.buffer=makeIR(X.rdc,3,.5,.04)},250)}
+};
+const fxAtk=()=>X.on_swell?X.atk:.15;
+function tog(host,k,label,d,cb){
+  const b=document.createElement('button');b.className='t';b.textContent=label;X[k]=d;
+  const u=()=>b.setAttribute('aria-pressed',X[k]?'true':'false');u();
+  b.onclick=()=>{X[k]=X[k]?0:1;u();cb();};host.appendChild(b);
+}
+function fxUi(){
+  FXD.forEach(([id,name,on,ps,ts])=>{
+    const c=document.createElement('div'),h=document.createElement('div');c.className='fxc';h.className='fxh';h.innerHTML='<span>'+name+'</span>';c.appendChild(h);
+    const run=()=>{if(ctx)FA[id]()};
+    if(on!==null){const sync=()=>c.classList.toggle('on',!!X['on_'+id]);tog(h,'on_'+id,'On',on,()=>{sync();run()});sync();}
+    ps.forEach(([k,l,mn,mx,d,lg])=>{
+      X[k]=d;const r=document.createElement('div');r.className='ctl';
+      r.innerHTML='<label>'+l+'</label><input type="range" min="0" max="1" step=".001" aria-label="'+l+'">';
+      const i=r.querySelector('input');i.value=lg?Math.log(d/mn)/Math.log(mx/mn):(d-mn)/(mx-mn);
+      i.addEventListener('input',()=>{const x=+i.value;X[k]=lg?mn*Math.pow(mx/mn,x):mn+(mx-mn)*x;run()});
+      c.appendChild(r);
+    });
+    if(ts){const t=document.createElement('div');t.className='tgs';ts.forEach(([k,l])=>tog(t,k,l,0,run));c.appendChild(t)}
+    $('fx').appendChild(c);
+  });
+}
+
 function ensureAudio(){
   if(ctx){ctx.resume();return;}
   ctx=new (window.AudioContext||window.webkitAudioContext)();
@@ -116,8 +206,9 @@ function ensureAudio(){
   // drone voices
   const lp=ctx.createBiquadFilter();lp.type='lowpass';lp.frequency.value=900;lp.Q.value=.7;A.lfoD=lfo(.05,450,lp.frequency).d;A.lp=lp;
   const fade=g(0),level=g(+$('level').value),bus=g();
+  A.fx=buildFx();
   const mix=g(),shaper=ctx.createWaveShaper(),trem=g(),swell=g();
-  lp.connect(mix);mix.connect(shaper);shaper.connect(trem);trem.connect(swell);swell.connect(fade);fade.connect(level);level.connect(bus);bus.connect(master);
+  lp.connect(mix);mix.connect(shaper);shaper.connect(trem);trem.connect(swell);swell.connect(fade);fade.connect(level);level.connect(A.fx.in);A.fx.out.connect(bus);bus.connect(master);
   const tl=lfo(1,0,trem.gain);
   const nsrc=ctx.createBufferSource(),nb=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate),nd=nb.getChannelData(0);let nl=0;
   for(let i=0;i<nd.length;i++){nl+=((Math.random()*2-1)-nl)*.35;nd[i]=nl*2.2;}
@@ -127,21 +218,24 @@ function ensureAudio(){
    .map(([semi,type,gain,det,third])=>{const o=ctx.createOscillator(),vg=g(gain);o.type=type;o.detune.value=det;o.connect(vg);vg.connect(lp);o.start();return{o,vg,semi,third};});
 
   // deep reverb
-  const revIn=g(),rev=ctx.createConvolver();rev.buffer=makeIR(8,3,.5,.04);
+  const revIn=g(),rev=ctx.createConvolver();rev.buffer=makeIR(8,3,.5,.04);A.rev=rev;
   const revSend=g(+$('rev').value),revOut=g();
-  bus.connect(revSend);revSend.connect(revIn);revIn.connect(rev);rev.connect(revOut);revOut.connect(master);
+  bus.connect(revSend);revSend.connect(revIn);revIn.connect(rev);rev.connect(revOut);revOut.connect(master);halo(rev,revIn,master);
 
   // dual delay, 3:2 times, panned left and right, darkened and slowly modulated
-  const dlySend=g(),dlyOut=g(+$('dly').value*.8);A.fbs=[];
+  const dlySend=g(),dlyOut=g(+$('dly').value*.8);A.fbs=[];A.dF=[];A.rvG=g(1);A.rvG.connect(dlyOut);
   bus.connect(dlySend);
   [[.375,-.75],[.562,.75]].forEach(([tm,pan])=>{
     const d=ctx.createDelay(4);d.delayTime.value=tm;
     const f=ctx.createBiquadFilter();f.type='lowpass';f.frequency.value=2400;
     const fb=g(+$('fb').value),p=ctx.createStereoPanner();p.pan.value=pan;
-    dlySend.connect(d);d.connect(f);f.connect(fb);fb.connect(d);f.connect(p);p.connect(dlyOut);
+    dlySend.connect(d);d.connect(f);f.connect(fb);fb.connect(d);f.connect(p);p.connect(A.rvG);A.dF.push(f);
     lfo(.17+tm/5,.003,d.delayTime);A.fbs.push(fb);
   });
-  dlyOut.connect(master);const dRev=g(.35);dlyOut.connect(dRev);dRev.connect(revIn);
+  dlyOut.connect(master);
+  const rbf=ctx.createBuffer(1,ctx.sampleRate,ctx.sampleRate),rdd=rbf.getChannelData(0);for(let i=0;i<rdd.length;i++)rdd[i]=Math.pow(i/rdd.length,2);
+  A.rs=ctx.createBufferSource();A.rs.buffer=rbf;A.rs.loop=true;A.rs.start();A.rAmt=g(0);A.rs.connect(A.rAmt);A.rAmt.connect(A.rvG.gain);
+  const dRev=g(.35);dlyOut.connect(dRev);dRev.connect(revIn);
 
   // shimmer: octave and fifth-up partials plus the drone's highs, into a bright long reverb that regenerates
   const shimIn=g(),shGate=g(0),sh=ctx.createConvolver();shGate.connect(shimIn);sh.buffer=makeIR(6,2.5,.2,.7);
@@ -158,6 +252,7 @@ function ensureAudio(){
   });
   Object.assign(A,{fade,level,revSend,shOut,dlyOut,shaper,trem,swell,tl:tl.o,tlD:tl.d,nf,ng,shGate,master});
   applyStyle(st.style);
+  Object.keys(FA).forEach(k=>FA[k]());
 }
 
 const P={
@@ -233,8 +328,8 @@ function startDrone(pc){
   const first=!st.playing;
   setRoot(pc,first);
   A.fade.gain.cancelScheduledValues(ctx.currentTime);
-  A.fade.gain.setTargetAtTime(1,ctx.currentTime,2.5);
-  A.shGate.gain.cancelScheduledValues(ctx.currentTime);A.shGate.gain.setTargetAtTime(1,ctx.currentTime,2.5);
+  A.fade.gain.setTargetAtTime(1,ctx.currentTime,fxAtk()/3);
+  A.shGate.gain.cancelScheduledValues(ctx.currentTime);A.shGate.gain.setTargetAtTime(1,ctx.currentTime,fxAtk()/3);
   st.playing=true;render();
 }
 function release(){
@@ -367,6 +462,7 @@ function render(){
     s.textContent='Drone in '+NOTES[st.root]+' '+q+'.'+(st.follow?' Hold a new note to change key.':'');
   }else s.textContent=st.listening?'Listening. Play a note to start the drone, or double-tap.':'Tap Start listening, or double-tap to start the drone.';
 }
+fxUi();
 STYLES.forEach((s,i)=>{const o=document.createElement('option');o.value=i;o.textContent=s[0];$('style').appendChild(o);});
 applyStyle(0);
 render();
