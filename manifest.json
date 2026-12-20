@@ -1,9 +1,9 @@
 {
   "id": "./",
-  "name": "Tonic",
-  "short_name": "Tonic",
-  "description": "A listening drone instrument.",
-  "start_url": "./index.html.html.html",
+  "name": "TONIC",
+  "short_name": "TONIC",
+  "description": "A listening drone instrument that follows the note played.",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",

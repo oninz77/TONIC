@@ -42,6 +42,14 @@ select{font:inherit;background:var(--panel);color:var(--fg);border:1px solid var
 @media (max-width:420px){#name{font-size:7rem}.note{min-height:7.5rem}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
+
+<meta name="theme-color" content="#0d2733">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="TONIC">
+<link rel="manifest" href="./manifest.json">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+
 </head>
 <body>
 <main>
@@ -355,5 +363,15 @@ STYLES.forEach((s,i)=>{const o=document.createElement('option');o.value=i;o.text
 applyStyle(0);
 render();
 </script>
+
+<script>
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./service-worker.js")
+      .catch(error => console.warn("TONIC offline registration failed:", error));
+  });
+}
+</script>
+
 </body>
 </html>
