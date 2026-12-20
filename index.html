@@ -77,6 +77,7 @@ select{font:inherit;background:var(--panel);color:var(--fg);border:1px solid var
 <div class="opts">
 <label for="colour">Mode <select id="colour"><option value="major">Major</option><option value="minor">Minor</option><option value="open">Open fifth</option></select></label>
 <label><input type="checkbox" id="follow" checked> Follow key changes</label>
+<label><input type="checkbox" id="usephone"> Force iPhone mic (may cut Bluetooth)</label>
 </div>
 <p class="note-s">Use headphones. Speakers feed the drone back into the microphone, which confuses the pitch detection.</p>
 </main>
@@ -292,13 +293,21 @@ async function listen(){
   }
   ensureAudio();
   try{
-    try{navigator.audioSession.type='play-and-record';}catch(e){}
+    try{navigator.audioSession.type='auto';}catch(e){}
     stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
   }catch(err){
     $('status').textContent='The microphone is unavailable. Allow access in your browser, or tap a key below to set the drone by hand.';
     return;
   }
   ctx.resume();
+  try{
+    const devs=await navigator.mediaDevices.enumerateDevices();
+    const b=devs.find(d=>d.kind==='audioinput'&&/iphone|built-in|internal/i.test(d.label));
+    if(b&&$('usephone').checked){
+      const s2=await navigator.mediaDevices.getUserMedia({audio:{deviceId:{exact:b.deviceId},echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+      stream.getTracks().forEach(t=>t.stop());stream=s2;
+    }
+  }catch(e){}
   const src=ctx.createMediaStreamSource(stream),an=ctx.createAnalyser();
   an.fftSize=4096;src.connect(an);A.an=an;buf=new Float32Array(an.fftSize);
   st.listening=true;st.cand={pc:-1,n:0};timer=setInterval(tick,50);render();
