@@ -2,8 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Tonic</title>
+<title>ONZ-drone</title>
 <meta name="claude:search" content="A listening drone instrument. It hears a note from the microphone, finds its pitch, and fades in a sustained drone in the same key. It has fifteen drone styles (ambient, dark, space, industrial, noise, bass, harmonic, distorted, synth, cinematic, ethereal, feedback, rhythmic, reverse, granular), major or minor mode, shimmer reverb, deep reverb and a dual delay, plus an effects chain with auto-swell, low-pass tone, tape saturation, octaves, chorus, tremolo and auto-pan, reverse-swell delay, pitch-shifted shimmer halo and reverb freeze. Similar to an ambient drone pedal or a pitch-following pad.">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d2733">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
 :root{--bg:#eef4f1;--panel:#dbe8e4;--fg:#0d2733;--mute:#4a6a75;--amber:#a85410;--line:#b3cbc9;--btn:#0d2733;--btnfg:#eef4f1}
@@ -55,7 +58,7 @@ select{font:inherit;background:var(--panel);color:var(--fg);border:1px solid var
 </head>
 <body>
 <main>
-<h1>Tonic</h1>
+<h1>ONZ-drone</h1>
 <p class="sub">Play a note. A drone fades in underneath, in the same key.</p>
 
 <div class="note dim" id="big"><span id="name">—</span><span id="cents"></span></div>
@@ -466,6 +469,7 @@ fxUi();
 STYLES.forEach((s,i)=>{const o=document.createElement('option');o.value=i;o.textContent=s[0];$('style').appendChild(o);});
 applyStyle(0);
 render();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>
 </html>
